@@ -46,6 +46,22 @@
       <button id="add-bot-btn">+ Add CPU</button>
       <button id="remove-bot-btn">− Remove CPU</button>
     </div>
+    <!-- Game mode selector (host only) -->
+    <div id="game-mode-row" style="display:none">
+      <span class="dim" style="font-size:.65rem;letter-spacing:2px">MODE</span>
+      <button class="mode-btn active" data-mode="ffa">FFA</button>
+      <button class="mode-btn" data-mode="teams">TEAMS</button>
+    </div>
+    <!-- Team selector (teams mode) -->
+    <div id="team-selector" style="display:none">
+      <p class="dim" style="font-size:.65rem;margin-bottom:4px">YOUR TEAM</p>
+      <div id="team-btns">
+        <button class="team-btn" data-team="1" style="border-color:#00e5ff;color:#00e5ff">TEAM 1</button>
+        <button class="team-btn" data-team="2" style="border-color:#ff1744;color:#ff1744">TEAM 2</button>
+        <button class="team-btn" data-team="3" style="border-color:#00e676;color:#00e676">TEAM 3</button>
+        <button class="team-btn" data-team="4" style="border-color:#ffea00;color:#ffea00">TEAM 4</button>
+      </div>
+    </div>
     <!-- Design + Ready row -->
     <button id="design-bike-btn">DESIGN BIKE</button>
     <button id="ready-btn">READY UP</button>
@@ -64,8 +80,8 @@
 
         <!-- 3-D preview -->
         <div id="designer-left">
-          <canvas id="bike-preview-canvas" width="260" height="260"></canvas>
-          <p class="dim" style="font-size:.6rem;text-align:center;margin-top:4px">Auto-rotating preview</p>
+          <canvas id="bike-preview-canvas" width="340" height="340"></canvas>
+          <p class="dim" style="font-size:.6rem;text-align:center;margin-top:4px">Drag to rotate · Scroll to zoom</p>
           <div id="preset-row">
             <button class="preset-btn" data-preset="blade">BLADE</button>
             <button class="preset-btn" data-preset="tank">TANK</button>
@@ -99,6 +115,7 @@
       <div id="hud-controls">
         <button id="trail-toggle-btn" class="hud-btn">TRAIL: ON</button>
         <button id="pause-btn" class="hud-btn">⏸</button>
+        <button id="voice-btn" class="hud-btn" style="display:none">🎤 OFF</button>
         <button id="mute-btn" class="hud-btn">♪ ON</button>
       </div>
     </div>
@@ -110,7 +127,7 @@
     </div>
 
     <!-- Controls hint -->
-    <div id="hud-hint">A/D or ←/→ — turn &nbsp;·&nbsp; SPACE — trail &nbsp;·&nbsp; C — view &nbsp;·&nbsp; P — pause &nbsp;·&nbsp; M — mute</div>
+    <div id="hud-hint">A/D or ←/→ — turn &nbsp;·&nbsp; SPACE — trail &nbsp;·&nbsp; C — view &nbsp;·&nbsp; P — pause &nbsp;·&nbsp; T — chat &nbsp;·&nbsp; V — voice (hold)</div>
 
     <!-- End screen -->
     <div id="end-screen" style="display:none">
@@ -126,6 +143,14 @@
     <!-- Countdown overlay (3-2-1 on unpause) -->
     <div id="countdown-overlay" style="display:none">
       <div id="countdown-num"></div>
+    </div>
+
+    <!-- Team chat panel -->
+    <div id="chat-panel">
+      <div id="chat-messages"></div>
+      <div id="chat-input-row">
+        <input id="chat-input" type="text" maxlength="200" placeholder="Message… (Enter to send, Esc to close)" autocomplete="off" />
+      </div>
     </div>
 
     <!-- Pause overlay -->

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer }  from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass }      from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OrbitControls }   from 'three/addons/controls/OrbitControls.js';
 import { music }           from './audio.js';
 
 // Must match server COLORS array exactly
@@ -332,12 +333,31 @@ function buildArena(g) {
     const bz = (i / nBridges) * g;
     addBox(g + 30, 0.1, 0.09, cx, wh, bz, bridgeMat);
   }
+
+  // ── Inner upper catwalk (second floor ring, y=10)
+  const walkH = 10, walkW = 2.5;
+  const walkMat = new THREE.MeshBasicMaterial({ color: 0x010115 });
+  addBox(g - 8, 0.25, walkW, cx, walkH, walkW / 2 + 1,       walkMat);
+  addBox(g - 8, 0.25, walkW, cx, walkH, g - walkW / 2 - 1,   walkMat);
+  addBox(walkW, 0.25, g - 8, walkW / 2 + 1,     walkH, cz, walkMat);
+  addBox(walkW, 0.25, g - 8, g - walkW / 2 - 1, walkH, cz, walkMat);
+  // Catwalk glow edges
+  seg([4, walkH+0.13, 1,   g-4, walkH+0.13, 1  ], 0x0066ff);
+  seg([4, walkH+0.13, g-1, g-4, walkH+0.13, g-1], 0x0066ff);
+  seg([1, walkH+0.13, 4,   1,   walkH+0.13, g-4], 0x0066ff);
+  seg([g-1, walkH+0.13, 4, g-1, walkH+0.13, g-4], 0x0066ff);
+  // Vertical pillars from side platforms up to second floor
+  for (const [px2, pz2] of [[cx*0.5, cz*0.5],[cx*1.5, cz*0.5],[cx*0.5, cz*1.5],[cx*1.5, cz*1.5]]) {
+    addBox(0.4, walkH - platH, 0.4, px2, platH + (walkH - platH) / 2, pz2, colMat);
+  }
 }
 
 // ── Game state ─────────────────────────────────────────────────────────────
 let myId        = null;
 let myBikeStyle = 'blade';
 let isHost      = false;
+let gameMode    = 'ffa';
+let myTeam      = 0;
 let players   = {};
 let lastTick  = 0;
 let tickMs    = 80;
@@ -398,6 +418,7 @@ socket.on('lobby-update',  d   => {
   const me = d.players.find(p => p.id === socket.id);
   if (me) { myBikeStyle = me.bikeStyle || 'blade'; updateBikeStyleUI(myBikeStyle); }
   updateReadyUI(d);
+  updateTeamModeUI(d, isHost);
   // When host restarts, bring everyone back to the waiting room
   if (d.state === 'lobby' && !gameActive &&
       document.getElementById('game-container').style.display !== 'none') {
@@ -408,11 +429,15 @@ socket.on('lobby-update',  d   => {
 });
 
 socket.on('game-start', data => {
-  myId   = data.myId;
-  tickMs = data.tickMs;
+  myId    = data.myId;
+  tickMs  = data.tickMs;
   trailOn = true;
+  gameMode = data.gameMode || 'ffa';
+  const me = data.players.find(p => p.id === data.myId);
+  myTeam = me?.team || 0;
   startGame(data);
   music.start();
+  initVoice().then(() => connectVoiceToTeammates());
 });
 
 socket.on('tick', data => {
@@ -502,17 +527,24 @@ socket.on('game-over', data => {
   spectating = false; spectateTarget = null;
   document.getElementById('spectate-hud').style.display = 'none';
   music.stop();
-  const msg = document.getElementById('end-msg');
-  if (data.winner) {
-    msg.textContent      = data.winner.id === myId ? 'YOU WIN' : data.winner.name + ' WINS';
-    msg.style.color      = data.winner.color;
-    msg.style.textShadow = `0 0 20px ${data.winner.color}`;
+  teardownVoice();
+  const msgEl = document.getElementById('end-msg');
+  const w = data.winner;
+  if (!w) {
+    msgEl.innerHTML = 'DRAW';
+    msgEl.style.color = '#aaa';
+    msgEl.style.textShadow = 'none';
+  } else if (w.team) {
+    const isMyTeam = w.team === myTeam;
+    msgEl.innerHTML = `<span style="color:${w.color};text-shadow:0 0 20px ${w.color}">${isMyTeam ? 'YOUR TEAM WINS' : 'TEAM ' + w.team + ' WINS'}</span>` +
+      (w.members ? `<br><small style="font-size:.7rem;letter-spacing:2px;color:#aab">${w.members.join('  ·  ')}</small>` : '');
+    msgEl.style.color = '';
+    msgEl.style.textShadow = '';
   } else {
-    msg.textContent = 'DRAW';
-    msg.style.color = '#aaa';
-    msg.style.textShadow = 'none';
+    msgEl.innerHTML = w.id === myId ? 'YOU WIN' : `${w.name} WINS`;
+    msgEl.style.color = w.color;
+    msgEl.style.textShadow = `0 0 20px ${w.color}`;
   }
-  // Show Play Again for host, Leave for guests
   document.getElementById('play-again-btn').style.display = isHost ? 'inline-block' : 'none';
   document.getElementById('leave-btn').style.display      = 'inline-block';
   document.getElementById('end-screen').style.display = 'flex';
@@ -549,6 +581,7 @@ function startGame(data) {
       targetX: pd.x, targetZ: pd.y,
       prevX:   pd.x, prevZ:   pd.y,
       mesh, trailMeshes: [], alive: true,
+      team: pd.team || 0,
     };
   }
 
@@ -586,6 +619,9 @@ const TURN_RIGHT = { UP:'RIGHT', RIGHT:'DOWN', DOWN:'LEFT',  LEFT:'UP'    };
 
 document.addEventListener('keydown', e => {
   if (e.repeat) return;
+
+  if ((e.key === 't' || e.key === 'T') && gameActive && !chatOpen) { openChat(); return; }
+  if (chatOpen) return; // let chat-input's own keydown handle it
 
   if (e.key === 'm' || e.key === 'M') { music.toggleMute(); return; }
 
@@ -643,6 +679,24 @@ function showWaiting(data, host) {
   updateBikeStyleUI(myBikeStyle);
   refreshPlayerList(data.players);
   updateReadyUI(data);
+  updateTeamModeUI(data, host);
+}
+
+function updateTeamModeUI(data, host) {
+  const modeRow = document.getElementById('game-mode-row');
+  const teamSel = document.getElementById('team-selector');
+  const colorPicker = document.getElementById('color-picker');
+  modeRow.style.display = host ? 'flex' : 'none';
+  document.querySelectorAll('.mode-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.mode === (data.gameMode || 'ffa')));
+  const isTeams = data.gameMode === 'teams';
+  teamSel.style.display = isTeams ? 'block' : 'none';
+  colorPicker.style.display = isTeams ? 'none' : 'block';
+  if (isTeams) {
+    const me = data.players.find(p => p.id === socket.id);
+    document.querySelectorAll('.team-btn').forEach(b =>
+      b.classList.toggle('active', Number(b.dataset.team) === (me?.team || 0)));
+  }
 }
 
 function updateReadyUI(data) {
@@ -690,6 +744,13 @@ function refreshPlayerList(list) {
     const li = document.createElement('li');
     li.style.color = p.color;
     li.textContent = (p.isBot ? '[CPU] ' : '') + p.name;
+    if (p.team) {
+      const tt = document.createElement('span');
+      tt.className = 'ready-tag';
+      tt.style.marginLeft = '4px';
+      tt.textContent = 'T' + p.team;
+      li.appendChild(tt);
+    }
     if (p.ready) {
       const tag = document.createElement('span');
       tag.className = 'ready-tag';
@@ -755,6 +816,17 @@ document.getElementById('ready-btn').addEventListener('click', () => {
   const btn = document.getElementById('ready-btn');
   const nowReady = !btn.classList.contains('is-ready');
   socket.emit('player-ready', { ready: nowReady });
+});
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (!isHost) return;
+    socket.emit('set-game-mode', { mode: btn.dataset.mode });
+  });
+});
+document.querySelectorAll('.team-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    socket.emit('set-team', { team: Number(btn.dataset.team) });
+  });
 });
 document.getElementById('design-bike-btn').addEventListener('click', openDesigner);
 document.getElementById('trail-toggle-btn').addEventListener('click',() => { if (gameActive) socket.emit('toggle-trail'); });
@@ -876,6 +948,7 @@ document.getElementById('play-again-btn').addEventListener('click', () => {
   socket.emit('restart-game');
 });
 document.getElementById('leave-btn').addEventListener('click', () => {
+  teardownVoice();
   document.getElementById('end-screen').style.display     = 'none';
   document.getElementById('game-container').style.display = 'none';
   document.getElementById('lobby').style.display          = 'flex';
@@ -927,12 +1000,12 @@ const PRESETS = {
 
 let designerParts   = [];
 let dScene = null, dCamera = null, dRenderer = null, dGroup = null;
-let dAnimId = null, dAngle = 0;
+let dAnimId = null, dControls = null, selectedPartIdx = -1;
 let designerColor   = '#00e5ff';
 
 function openDesigner() {
   designerColor = players[myId]?.color || '#00e5ff';
-  // Load saved design or current preset
+  selectedPartIdx = -1;
   const saved = loadSavedBike();
   designerParts = saved || JSON.parse(JSON.stringify(PRESETS[myBikeStyle] || PRESETS.blade));
   document.getElementById('bike-designer').style.display = 'flex';
@@ -943,6 +1016,7 @@ function openDesigner() {
 function closeDesigner() {
   document.getElementById('bike-designer').style.display = 'none';
   if (dAnimId) { cancelAnimationFrame(dAnimId); dAnimId = null; }
+  if (dControls) { dControls.dispose(); dControls = null; }
   if (dRenderer) { dRenderer.dispose(); dRenderer = null; }
   dScene = null; dCamera = null; dGroup = null;
 }
@@ -950,14 +1024,41 @@ function closeDesigner() {
 function initDesignerScene() {
   const canvas = document.getElementById('bike-preview-canvas');
   dRenderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  dRenderer.setSize(260, 260);
+  dRenderer.setSize(340, 340);
+  dRenderer.shadowMap.enabled = true;
   dScene  = new THREE.Scene();
   dScene.background = new THREE.Color(0x010108);
-  dCamera = new THREE.PerspectiveCamera(55, 1, 0.01, 50);
-  dCamera.position.set(0, 1.4, 3.2);
+  dCamera = new THREE.PerspectiveCamera(45, 1, 0.01, 50);
+  dCamera.position.set(0, 2.0, 4.0);
   dCamera.lookAt(0, 0.3, 0);
+
+  // Lighting for 3-D print preview feel
+  const ambient = new THREE.AmbientLight(0xffffff, 0.35);
+  dScene.add(ambient);
+  const key = new THREE.DirectionalLight(0xffffff, 1.1);
+  key.position.set(3, 6, 4);
+  key.castShadow = true;
+  dScene.add(key);
+  const fill = new THREE.DirectionalLight(0x8899ff, 0.4);
+  fill.position.set(-3, 2, -2);
+  dScene.add(fill);
+
+  // Grid floor reference
+  const grid = new THREE.GridHelper(6, 24, 0x1a2a3a, 0x0d1a24);
+  grid.position.y = -0.01;
+  dScene.add(grid);
+
   dGroup = new THREE.Group();
   dScene.add(dGroup);
+
+  dControls = new OrbitControls(dCamera, canvas);
+  dControls.enableDamping = true;
+  dControls.dampingFactor = 0.1;
+  dControls.minDistance   = 1.5;
+  dControls.maxDistance   = 10;
+  dControls.target.set(0, 0.3, 0);
+  dControls.update();
+
   rebuildDesignerMesh();
   animateDesigner();
 }
@@ -966,29 +1067,32 @@ function rebuildDesignerMesh() {
   if (!dGroup) return;
   while (dGroup.children.length) dGroup.remove(dGroup.children[0]);
   const col = new THREE.Color(designerColor);
-  for (const p of designerParts) {
-    const mat = p.c === 'glow'  ? new THREE.MeshBasicMaterial({ color: col }) :
-                p.c === 'glass' ? new THREE.MeshBasicMaterial({ color: 0x001c38, transparent: true, opacity: 0.85 }) :
-                                  new THREE.MeshBasicMaterial({ color: 0x060612 });
-    const m = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.d), mat);
+  designerParts.forEach((p, i) => {
+    const isSelected = i === selectedPartIdx;
+    const mat = p.c === 'glow'  ? new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.6 }) :
+                p.c === 'glass' ? new THREE.MeshStandardMaterial({ color: 0x003c66, transparent: true, opacity: 0.75, roughness: 0.05, metalness: 0.0 }) :
+                                  new THREE.MeshStandardMaterial({ color: 0x0a0a1a, roughness: 0.7, metalness: 0.3 });
+    const geo = new THREE.BoxGeometry(p.w, p.h, p.d);
+    const m = new THREE.Mesh(geo, mat);
     m.position.set(p.x, p.y, p.z);
+    m.castShadow = true; m.receiveShadow = true;
     dGroup.add(m);
-    // Glow parts also get an edge line so they're visible in the preview
-    if (p.c === 'glow') {
+    // Selected part gets a bright white outline
+    const edgeColor = isSelected ? 0xffffff : (p.c === 'glow' ? col : null);
+    if (edgeColor !== null) {
       const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(m.geometry),
-        new THREE.LineBasicMaterial({ color: col })
+        new THREE.EdgesGeometry(geo),
+        new THREE.LineBasicMaterial({ color: edgeColor, linewidth: isSelected ? 2 : 1 })
       );
-      edges.position.copy(m.position);
+      edges.position.set(p.x, p.y, p.z);
       dGroup.add(edges);
     }
-  }
+  });
 }
 
 function animateDesigner() {
   dAnimId = requestAnimationFrame(animateDesigner);
-  dAngle += 0.012;
-  if (dGroup) dGroup.rotation.y = dAngle;
+  dControls?.update();
   dRenderer?.render(dScene, dCamera);
 }
 
@@ -1001,9 +1105,13 @@ function renderPartsList() {
   designerParts.forEach((p, i) => {
     const card = document.createElement('div');
     card.className = 'part-card';
+    const isSelected = i === selectedPartIdx;
     card.innerHTML = `
-      <div class="part-card-header">
+      <div class="part-card-header${isSelected ? ' selected' : ''}">
         <span>PART ${i + 1}</span>
+        <button class="part-action-btn part-sel-btn" data-i="${i}">${isSelected ? '★ SEL' : 'SEL'}</button>
+        <button class="part-action-btn part-dup-btn" data-i="${i}">DUP</button>
+        <button class="part-action-btn part-ctr-btn" data-i="${i}">CTR</button>
         <button class="part-del-btn" data-i="${i}">DEL</button>
       </div>
       ${['w','h','d'].map(ax => `
@@ -1026,9 +1134,36 @@ function renderPartsList() {
   });
 
   // Delegate events
+  list.querySelectorAll('.part-sel-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.i);
+      selectedPartIdx = selectedPartIdx === idx ? -1 : idx;
+      rebuildDesignerMesh(); renderPartsList();
+    });
+  });
+  list.querySelectorAll('.part-dup-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (designerParts.length >= 20) return;
+      const idx = Number(btn.dataset.i);
+      const copy = { ...designerParts[idx], x: designerParts[idx].x + 0.1, y: designerParts[idx].y + 0.05 };
+      designerParts.splice(idx + 1, 0, copy);
+      selectedPartIdx = idx + 1;
+      rebuildDesignerMesh(); renderPartsList();
+    });
+  });
+  list.querySelectorAll('.part-ctr-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.i);
+      designerParts[idx].x = 0; designerParts[idx].y = 0; designerParts[idx].z = 0;
+      rebuildDesignerMesh(); renderPartsList();
+    });
+  });
   list.querySelectorAll('.part-del-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      designerParts.splice(Number(btn.dataset.i), 1);
+      const idx = Number(btn.dataset.i);
+      designerParts.splice(idx, 1);
+      if (selectedPartIdx === idx) selectedPartIdx = -1;
+      else if (selectedPartIdx > idx) selectedPartIdx--;
       rebuildDesignerMesh(); renderPartsList();
     });
   });
@@ -1084,6 +1219,148 @@ function loadSavedBike() {
     return s ? JSON.parse(s) : null;
   } catch (_) { return null; }
 }
+
+// ── Team chat ──────────────────────────────────────────────────────────────
+let chatOpen = false;
+
+function openChat() {
+  if (gameMode !== 'teams') return;
+  chatOpen = true;
+  const panel = document.getElementById('chat-panel');
+  panel.classList.add('open');
+  document.getElementById('chat-input').focus();
+}
+
+function closeChat() {
+  chatOpen = false;
+  document.getElementById('chat-panel').classList.remove('open');
+  document.getElementById('chat-input').value = '';
+}
+
+function appendChatMsg(name, text, color) {
+  const msgs = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'chat-msg';
+  div.innerHTML = `<span style="color:${color || '#aaa'}">${name}:</span> ${text}`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+socket.on('team-chat', ({ name, text, color }) => {
+  appendChatMsg(name, text, color);
+});
+
+document.getElementById('chat-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const text = e.target.value.trim();
+    if (text) socket.emit('team-chat', { text });
+    closeChat();
+  } else if (e.key === 'Escape') {
+    closeChat();
+  }
+  e.stopPropagation();
+});
+
+
+// ── WebRTC voice chat ──────────────────────────────────────────────────────
+const STUN = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+let localStream = null;
+const peers = {};  // id → RTCPeerConnection
+let voiceReady = false;
+
+async function initVoice() {
+  if (gameMode !== 'teams') return;
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    // Start muted — user must hold V to talk
+    localStream.getAudioTracks().forEach(t => { t.enabled = false; });
+    voiceReady = true;
+    const btn = document.getElementById('voice-btn');
+    btn.style.display = 'inline-block';
+    btn.textContent = '🎤 OFF';
+  } catch (_) {
+    voiceReady = false;
+  }
+}
+
+function getOrCreatePeer(remoteId) {
+  if (peers[remoteId]) return peers[remoteId];
+  const pc = new RTCPeerConnection(STUN);
+  peers[remoteId] = pc;
+  if (localStream) localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  pc.onicecandidate = e => {
+    if (e.candidate) socket.emit('webrtc-signal', { to: remoteId, payload: { ice: e.candidate } });
+  };
+  pc.ontrack = e => {
+    const audio = new Audio();
+    audio.srcObject = e.streams[0];
+    audio.play().catch(() => {});
+  };
+  return pc;
+}
+
+async function connectVoiceToTeammates() {
+  if (!voiceReady) return;
+  for (const [id, p] of Object.entries(players)) {
+    if (id === myId || !p.alive || (gameMode === 'teams' && p.team !== myTeam)) continue;
+    const pc = getOrCreatePeer(id);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    socket.emit('webrtc-signal', { to: id, payload: { sdp: pc.localDescription } });
+  }
+}
+
+socket.on('webrtc-signal', async ({ from, payload }) => {
+  if (gameMode !== 'teams') return;
+  const pc = getOrCreatePeer(from);
+  if (payload.sdp) {
+    await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+    if (payload.sdp.type === 'offer') {
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socket.emit('webrtc-signal', { to: from, payload: { sdp: pc.localDescription } });
+    }
+  } else if (payload.ice) {
+    pc.addIceCandidate(new RTCIceCandidate(payload.ice)).catch(() => {});
+  }
+});
+
+function teardownVoice() {
+  for (const pc of Object.values(peers)) { try { pc.close(); } catch (_) {} }
+  for (const k of Object.keys(peers)) delete peers[k];
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  voiceReady = false;
+  const btn = document.getElementById('voice-btn');
+  if (btn) { btn.style.display = 'none'; btn.textContent = '🎤 OFF'; }
+}
+
+function setPTT(active) {
+  if (!voiceReady || !localStream) return;
+  localStream.getAudioTracks().forEach(t => { t.enabled = active; });
+  const btn = document.getElementById('voice-btn');
+  if (btn) {
+    btn.textContent = active ? '🎤 ON' : '🎤 OFF';
+    btn.classList.toggle('active', active);
+  }
+}
+
+// PTT keyboard (hold V)
+document.addEventListener('keydown', e => {
+  if (e.key === 'v' || e.key === 'V') {
+    if (!chatOpen) setPTT(true);
+  }
+});
+document.addEventListener('keyup', e => {
+  if (e.key === 'v' || e.key === 'V') setPTT(false);
+});
+
+// PTT button
+const voiceBtn = document.getElementById('voice-btn');
+voiceBtn.addEventListener('mousedown',  () => setPTT(true));
+voiceBtn.addEventListener('touchstart', () => setPTT(true), { passive: true });
+voiceBtn.addEventListener('mouseup',    () => setPTT(false));
+voiceBtn.addEventListener('touchend',   () => setPTT(false), { passive: true });
+voiceBtn.addEventListener('mouseleave', () => setPTT(false));
 
 // ── Render loop ────────────────────────────────────────────────────────────
 function animate() {
