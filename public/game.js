@@ -51,7 +51,8 @@ resize();
 window.addEventListener('resize', resize);
 
 // ── Bike models — three styles ─────────────────────────────────────────────
-function createBike(hexColor, style = 'blade') {
+function createBike(hexColor, style = 'blade', customParts = null) {
+  if (customParts && customParts.length > 0) return createCustomBike(hexColor, customParts);
   if (style === 'tank')    return createTankBike(hexColor);
   if (style === 'speeder') return createSpeederBike(hexColor);
   return createBladeBike(hexColor);
@@ -164,6 +165,22 @@ function createSpeederBike(hexColor) {
   return group;
 }
 
+// ── Custom bike from saved part definition ─────────────────────────────────
+function createCustomBike(hexColor, parts) {
+  if (!parts || parts.length === 0) return createBladeBike(hexColor);
+  const group = new THREE.Group();
+  const col = new THREE.Color(hexColor);
+  for (const p of parts) {
+    const mat = p.c === 'glow'  ? new THREE.MeshBasicMaterial({ color: col }) :
+                p.c === 'glass' ? new THREE.MeshBasicMaterial({ color: 0x001c38, transparent: true, opacity: 0.85 }) :
+                                  new THREE.MeshBasicMaterial({ color: 0x060612 });
+    const m = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.d), mat);
+    m.position.set(p.x, p.y, p.z);
+    group.add(m);
+  }
+  return group;
+}
+
 // ── Trail wall ─────────────────────────────────────────────────────────────
 // Thin flat wall, oriented along the direction of travel (TRON Legacy style)
 function makeWall(hexColor, dir) {
@@ -210,7 +227,9 @@ function buildArena(g) {
   const wallMat = new THREE.MeshBasicMaterial({ color: 0x010115 });
   const wh = 14;
   function addWall(w, h, d, x, y, z) {
-    scene.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat), { position: new THREE.Vector3(x, y, z) }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+    m.position.set(x, y, z);
+    scene.add(m);
   }
   addWall(g + 1, wh, 0.12,   cx,        wh/2, -0.06);
   addWall(g + 1, wh, 0.12,   cx,        wh/2,  g + 0.06);
@@ -378,6 +397,7 @@ socket.on('lobby-update',  d   => {
   updateGridSizeUI(d.gridSize || 64, isHost);
   const me = d.players.find(p => p.id === socket.id);
   if (me) { myBikeStyle = me.bikeStyle || 'blade'; updateBikeStyleUI(myBikeStyle); }
+  updateReadyUI(d);
   // When host restarts, bring everyone back to the waiting room
   if (d.state === 'lobby' && !gameActive &&
       document.getElementById('game-container').style.display !== 'none') {
@@ -511,7 +531,7 @@ function startGame(data) {
   document.getElementById('spectate-hud').style.display = 'none';
 
   for (const pd of data.players) {
-    const mesh = createBike(pd.color, pd.bikeStyle || 'blade');
+    const mesh = createBike(pd.color, pd.bikeStyle || 'blade', pd.customBike || null);
     mesh.position.set(pd.x, 0, pd.y);
     mesh.rotation.y = BIKE_ROT[pd.dir];
     mesh.visible = pd.id !== myId; // always hide own bike in first-person at start
@@ -614,17 +634,37 @@ function showWaiting(data, host) {
   document.getElementById('lobby').style.display        = 'none';
   document.getElementById('waiting-room').style.display = 'flex';
   document.getElementById('room-code-display').textContent = data.code;
-  document.getElementById('start-btn').style.display    = host ? 'block' : 'none';
-  document.getElementById('waiting-msg').style.display  = host ? 'none'  : 'block';
   document.getElementById('bot-controls').style.display = host ? 'flex'  : 'none';
   document.getElementById('grid-size-picker').style.display = host ? 'block' : 'none';
   document.getElementById('grid-size-display').style.display = host ? 'none' : 'block';
   updateGridSizeUI(data.gridSize || 64, host);
-  // Find my bike style from player list
   const me = data.players.find(p => p.id === socket.id);
   if (me) { myBikeStyle = me.bikeStyle || 'blade'; }
   updateBikeStyleUI(myBikeStyle);
   refreshPlayerList(data.players);
+  updateReadyUI(data);
+}
+
+function updateReadyUI(data) {
+  const me = data.players.find(p => p.id === socket.id);
+  const amReady = me?.ready || false;
+  const btn = document.getElementById('ready-btn');
+  btn.textContent   = amReady ? '✓ READY' : 'READY UP';
+  btn.classList.toggle('is-ready', amReady);
+
+  // Host sees Start Game only when all ready
+  const startBtn = document.getElementById('start-btn');
+  const waitMsg  = document.getElementById('waiting-msg');
+  if (isHost) {
+    startBtn.style.display = 'block';
+    startBtn.disabled      = !data.allReady;
+    startBtn.style.opacity = data.allReady ? '1' : '0.35';
+    waitMsg.style.display  = 'none';
+  } else {
+    startBtn.style.display = 'none';
+    waitMsg.style.display  = data.allReady ? 'none' : 'block';
+    waitMsg.textContent    = data.allReady ? '' : 'Waiting for everyone to ready up…';
+  }
 }
 
 function updateBikeStyleUI(style) {
@@ -650,6 +690,12 @@ function refreshPlayerList(list) {
     const li = document.createElement('li');
     li.style.color = p.color;
     li.textContent = (p.isBot ? '[CPU] ' : '') + p.name;
+    if (p.ready) {
+      const tag = document.createElement('span');
+      tag.className = 'ready-tag';
+      tag.textContent = 'READY';
+      li.appendChild(tag);
+    }
     ul.appendChild(li);
   }
   updateColorSwatches(list);
@@ -703,13 +749,14 @@ document.querySelectorAll('.grid-size-btn').forEach(btn => {
     socket.emit('set-grid-size', { size: Number(btn.dataset.size) });
   });
 });
-document.querySelectorAll('.bike-style-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    socket.emit('set-bike-style', { style: btn.dataset.style });
-  });
+document.getElementById('add-bot-btn').addEventListener('click',    () => socket.emit('add-bot'));
+document.getElementById('remove-bot-btn').addEventListener('click', () => socket.emit('remove-bot'));
+document.getElementById('ready-btn').addEventListener('click', () => {
+  const btn = document.getElementById('ready-btn');
+  const nowReady = !btn.classList.contains('is-ready');
+  socket.emit('player-ready', { ready: nowReady });
 });
-document.getElementById('add-bot-btn').addEventListener('click',     () => socket.emit('add-bot'));
-document.getElementById('remove-bot-btn').addEventListener('click',  () => socket.emit('remove-bot'));
+document.getElementById('design-bike-btn').addEventListener('click', openDesigner);
 document.getElementById('trail-toggle-btn').addEventListener('click',() => { if (gameActive) socket.emit('toggle-trail'); });
 document.getElementById('pause-btn').addEventListener('click',       () => { if (gameActive) togglePause(); });
 document.getElementById('resume-btn').addEventListener('click',      () => togglePause());
@@ -835,6 +882,208 @@ document.getElementById('leave-btn').addEventListener('click', () => {
   gameActive = false; spectating = false; spectateTarget = null;
   myId = null; isHost = false;
 });
+
+// ── Bike Designer ──────────────────────────────────────────────────────────
+const SAVE_KEY = 'tron-bike-v1';
+
+// Preset part definitions (matches the existing bike functions' geometry)
+const PRESETS = {
+  blade: [
+    { w:0.56, h:0.13, d:1.80, x:0,     y:0.13,  z:0,     c:'dark'  },
+    { w:0.36, h:0.17, d:1.32, x:0,     y:0.32,  z:0.04,  c:'dark'  },
+    { w:0.28, h:0.13, d:0.58, x:0,     y:0.46,  z:-0.10, c:'glass' },
+    { w:0.58, h:0.022,d:1.82, x:0,     y:0.022, z:0,     c:'glow'  },
+    { w:0.38, h:0.022,d:1.34, x:0,     y:0.412, z:0.04,  c:'glow'  },
+    { w:0.022,h:0.15, d:1.82, x:-0.29, y:0.13,  z:0,     c:'glow'  },
+    { w:0.022,h:0.15, d:1.82, x:0.29,  y:0.13,  z:0,     c:'glow'  },
+    { w:0.58, h:0.15, d:0.022,x:0,     y:0.13,  z:-0.91, c:'glow'  },
+    { w:0.58, h:0.15, d:0.022,x:0,     y:0.13,  z:0.91,  c:'glow'  },
+  ],
+  tank: [
+    { w:0.95, h:0.18, d:2.0,  x:0,     y:0.18,  z:0,     c:'dark'  },
+    { w:0.75, h:0.22, d:1.55, x:0,     y:0.4,   z:0,     c:'dark'  },
+    { w:0.1,  h:0.42, d:1.6,  x:-0.52, y:0.22,  z:0,     c:'dark'  },
+    { w:0.1,  h:0.42, d:1.6,  x:0.52,  y:0.22,  z:0,     c:'dark'  },
+    { w:0.5,  h:0.18, d:0.55, x:0,     y:0.6,   z:-0.15, c:'dark'  },
+    { w:0.97, h:0.03, d:2.02, x:0,     y:0.03,  z:0,     c:'glow'  },
+    { w:0.03, h:0.44, d:2.02, x:-0.48, y:0.22,  z:0,     c:'glow'  },
+    { w:0.03, h:0.44, d:2.02, x:0.48,  y:0.22,  z:0,     c:'glow'  },
+  ],
+  speeder: [
+    { w:0.22, h:0.09, d:2.1,  x:0,     y:0.35,  z:0,     c:'dark'  },
+    { w:0.14, h:0.07, d:1.6,  x:0,     y:0.44,  z:0,     c:'dark'  },
+    { w:0.9,  h:0.025,d:0.28, x:0,     y:0.52,  z:0.85,  c:'dark'  },
+    { w:0.24, h:0.015,d:2.12, x:0,     y:0.31,  z:0,     c:'glow'  },
+    { w:0.015,h:0.1,  d:2.12, x:-0.12, y:0.38,  z:0,     c:'glow'  },
+    { w:0.015,h:0.1,  d:2.12, x:0.12,  y:0.38,  z:0,     c:'glow'  },
+    { w:0.9,  h:0.015,d:0.28, x:0,     y:0.54,  z:0.85,  c:'glow'  },
+    { w:0.18, h:0.06, d:0.08, x:0,     y:0.36,  z:1.1,   c:'glow'  },
+  ],
+  scratch: [
+    { w:0.5, h:0.1, d:1.6, x:0, y:0.15, z:0, c:'dark' },
+    { w:0.52,h:0.015,d:1.62,x:0,y:0.065,z:0, c:'glow' },
+  ],
+};
+
+let designerParts   = [];
+let dScene = null, dCamera = null, dRenderer = null, dGroup = null;
+let dAnimId = null, dAngle = 0;
+let designerColor   = '#00e5ff';
+
+function openDesigner() {
+  designerColor = players[myId]?.color || '#00e5ff';
+  // Load saved design or current preset
+  const saved = loadSavedBike();
+  designerParts = saved || JSON.parse(JSON.stringify(PRESETS[myBikeStyle] || PRESETS.blade));
+  document.getElementById('bike-designer').style.display = 'flex';
+  initDesignerScene();
+  renderPartsList();
+}
+
+function closeDesigner() {
+  document.getElementById('bike-designer').style.display = 'none';
+  if (dAnimId) { cancelAnimationFrame(dAnimId); dAnimId = null; }
+  if (dRenderer) { dRenderer.dispose(); dRenderer = null; }
+  dScene = null; dCamera = null; dGroup = null;
+}
+
+function initDesignerScene() {
+  const canvas = document.getElementById('bike-preview-canvas');
+  dRenderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  dRenderer.setSize(260, 260);
+  dScene  = new THREE.Scene();
+  dScene.background = new THREE.Color(0x010108);
+  dCamera = new THREE.PerspectiveCamera(55, 1, 0.01, 50);
+  dCamera.position.set(0, 1.4, 3.2);
+  dCamera.lookAt(0, 0.3, 0);
+  dGroup = new THREE.Group();
+  dScene.add(dGroup);
+  rebuildDesignerMesh();
+  animateDesigner();
+}
+
+function rebuildDesignerMesh() {
+  if (!dGroup) return;
+  while (dGroup.children.length) dGroup.remove(dGroup.children[0]);
+  const col = new THREE.Color(designerColor);
+  for (const p of designerParts) {
+    const mat = p.c === 'glow'  ? new THREE.MeshBasicMaterial({ color: col }) :
+                p.c === 'glass' ? new THREE.MeshBasicMaterial({ color: 0x001c38, transparent: true, opacity: 0.85 }) :
+                                  new THREE.MeshBasicMaterial({ color: 0x060612 });
+    const m = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.d), mat);
+    m.position.set(p.x, p.y, p.z);
+    dGroup.add(m);
+    // Glow parts also get an edge line so they're visible in the preview
+    if (p.c === 'glow') {
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(m.geometry),
+        new THREE.LineBasicMaterial({ color: col })
+      );
+      edges.position.copy(m.position);
+      dGroup.add(edges);
+    }
+  }
+}
+
+function animateDesigner() {
+  dAnimId = requestAnimationFrame(animateDesigner);
+  dAngle += 0.012;
+  if (dGroup) dGroup.rotation.y = dAngle;
+  dRenderer?.render(dScene, dCamera);
+}
+
+function renderPartsList() {
+  const list = document.getElementById('parts-list');
+  list.innerHTML = '';
+  document.getElementById('parts-count').textContent = `${designerParts.length}/20`;
+  document.getElementById('add-part-btn').disabled = designerParts.length >= 20;
+
+  designerParts.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'part-card';
+    card.innerHTML = `
+      <div class="part-card-header">
+        <span>PART ${i + 1}</span>
+        <button class="part-del-btn" data-i="${i}">DEL</button>
+      </div>
+      ${['w','h','d'].map(ax => `
+        <div class="part-row">
+          <label>${ax.toUpperCase()}</label>
+          <input type="range" data-i="${i}" data-ax="${ax}" min="0.01" max="2.5" step="0.01" value="${p[ax].toFixed(2)}">
+          <span>${p[ax].toFixed(2)}</span>
+        </div>`).join('')}
+      ${['x','y','z'].map(ax => `
+        <div class="part-row">
+          <label>${ax.toUpperCase()}</label>
+          <input type="range" data-i="${i}" data-ax="${ax}" min="-1.5" max="1.5" step="0.01" value="${p[ax].toFixed(2)}">
+          <span>${p[ax].toFixed(2)}</span>
+        </div>`).join('')}
+      <div class="part-color-row">
+        <label>COLOR</label>
+        ${['dark','glow','glass'].map(c => `<button class="part-color-btn${p.c===c?' active':''}" data-i="${i}" data-c="${c}">${c.toUpperCase()}</button>`).join('')}
+      </div>`;
+    list.appendChild(card);
+  });
+
+  // Delegate events
+  list.querySelectorAll('.part-del-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      designerParts.splice(Number(btn.dataset.i), 1);
+      rebuildDesignerMesh(); renderPartsList();
+    });
+  });
+  list.querySelectorAll('input[type=range]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const i = Number(inp.dataset.i), ax = inp.dataset.ax;
+      designerParts[i][ax] = parseFloat(inp.value);
+      inp.nextElementSibling.textContent = parseFloat(inp.value).toFixed(2);
+      rebuildDesignerMesh();
+    });
+  });
+  list.querySelectorAll('.part-color-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.i);
+      designerParts[i].c = btn.dataset.c;
+      rebuildDesignerMesh(); renderPartsList();
+    });
+  });
+}
+
+document.getElementById('add-part-btn').addEventListener('click', () => {
+  if (designerParts.length >= 20) return;
+  designerParts.push({ w: 0.4, h: 0.1, d: 1.0, x: 0, y: 0.1, z: 0, c: 'dark' });
+  rebuildDesignerMesh(); renderPartsList();
+});
+
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const key = btn.dataset.preset;
+    designerParts = JSON.parse(JSON.stringify(PRESETS[key] || PRESETS.blade));
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    rebuildDesignerMesh(); renderPartsList();
+  });
+});
+
+document.getElementById('designer-save-btn').addEventListener('click', () => {
+  saveBike(designerParts);
+  socket.emit('set-custom-bike', { parts: designerParts });
+  socket.emit('player-ready', { ready: true });
+  closeDesigner();
+});
+
+document.getElementById('designer-cancel-btn').addEventListener('click', closeDesigner);
+document.getElementById('designer-close-btn').addEventListener('click', closeDesigner);
+
+function saveBike(parts) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(parts)); } catch (_) {}
+}
+function loadSavedBike() {
+  try {
+    const s = localStorage.getItem(SAVE_KEY);
+    return s ? JSON.parse(s) : null;
+  } catch (_) { return null; }
+}
 
 // ── Render loop ────────────────────────────────────────────────────────────
 function animate() {

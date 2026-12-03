@@ -42,20 +42,51 @@
       </div>
     </div>
     <p id="grid-size-display" class="dim" style="display:none;font-size:.75rem"></p>
-    <div id="bike-style-picker">
-      <p class="dim" style="font-size:.7rem;margin-bottom:4px;text-align:center">Bike Style</p>
-      <div id="bike-style-btns">
-        <button class="bike-style-btn active" data-style="blade">BLADE</button>
-        <button class="bike-style-btn" data-style="tank">TANK</button>
-        <button class="bike-style-btn" data-style="speeder">SPEEDER</button>
-      </div>
-    </div>
     <div id="bot-controls" style="display:none">
       <button id="add-bot-btn">+ Add CPU</button>
       <button id="remove-bot-btn">− Remove CPU</button>
     </div>
+    <!-- Design + Ready row -->
+    <button id="design-bike-btn">DESIGN BIKE</button>
+    <button id="ready-btn">READY UP</button>
     <button id="start-btn" style="display:none">Start Game</button>
-    <p id="waiting-msg" class="dim">Waiting for host to start…</p>
+    <p id="waiting-msg" class="dim" style="display:none">Waiting for everyone to ready up…</p>
+  </div>
+
+  <!-- ── Bike Designer ── -->
+  <div id="bike-designer" style="display:none">
+    <div id="designer-inner">
+      <div id="designer-header">
+        <span>BIKE DESIGNER</span>
+        <button id="designer-close-btn">✕</button>
+      </div>
+      <div id="designer-layout">
+
+        <!-- 3-D preview -->
+        <div id="designer-left">
+          <canvas id="bike-preview-canvas" width="260" height="260"></canvas>
+          <p class="dim" style="font-size:.6rem;text-align:center;margin-top:4px">Auto-rotating preview</p>
+          <div id="preset-row">
+            <button class="preset-btn" data-preset="blade">BLADE</button>
+            <button class="preset-btn" data-preset="tank">TANK</button>
+            <button class="preset-btn" data-preset="speeder">SPEEDER</button>
+            <button class="preset-btn" data-preset="scratch">SCRATCH</button>
+          </div>
+        </div>
+
+        <!-- Part editor -->
+        <div id="designer-right">
+          <p class="dim" style="font-size:.65rem;margin-bottom:6px">PARTS &nbsp;<span id="parts-count">0/20</span></p>
+          <div id="parts-list"></div>
+          <button id="add-part-btn">+ ADD PART</button>
+        </div>
+
+      </div>
+      <div id="designer-footer">
+        <button id="designer-save-btn">SAVE &amp; READY</button>
+        <button id="designer-cancel-btn">CANCEL</button>
+      </div>
+    </div>
   </div>
 
   <!-- ── Game ── -->

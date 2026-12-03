@@ -148,7 +148,7 @@ class Room {
     const color = COLORS.find(c => !used.has(c)) || COLORS[0];
     const STYLES = ['blade', 'tank', 'speeder'];
     const bikeStyle = isBot ? STYLES[Math.floor(Math.random() * 3)] : 'blade';
-    return { id, name, color, bikeStyle,
+    return { id, name, color, bikeStyle, customBike: null, ready: isBot,
              x:0, y:0, dir:'RIGHT', nextDir:'RIGHT',
              alive:true, trail:[], trailActive:true, isBot };
   }
@@ -193,7 +193,7 @@ class Room {
       p.alive=true; p.trail=[{x:s.x,y:s.y}]; p.trailActive=true;
       this.grid[s.y][s.x]=p.id;
     });
-    const players=all.map(q=>({id:q.id,name:q.name,color:q.color,bikeStyle:q.bikeStyle,x:q.x,y:q.y,dir:q.dir,isBot:q.isBot}));
+    const players=all.map(q=>({id:q.id,name:q.name,color:q.color,bikeStyle:q.bikeStyle,customBike:q.customBike,x:q.x,y:q.y,dir:q.dir,isBot:q.isBot}));
     for (const [sid,p] of this.players) {
       if (!p.isBot) io.to(sid).emit('game-start',{myId:sid,gridSize:G,tickMs:TICK_MS,players});
     }
@@ -241,14 +241,17 @@ class Room {
   }
 
   lobby() {
-    return { code:this.code, state:this.state, gridSize:this.gridSize,
-             players:[...this.players.values()].map(p=>({id:p.id,name:p.name,color:p.color,bikeStyle:p.bikeStyle,isBot:p.isBot})) };
+    const humans = [...this.players.values()].filter(p => !p.isBot);
+    const allReady = humans.length > 0 && humans.every(p => p.ready);
+    return { code:this.code, state:this.state, gridSize:this.gridSize, allReady,
+             players:[...this.players.values()].map(p=>({id:p.id,name:p.name,color:p.color,bikeStyle:p.bikeStyle,customBike:p.customBike,ready:p.ready,isBot:p.isBot})) };
   }
 
   restart() {
     if (this.interval) { clearInterval(this.interval); this.interval = null; }
     this.state = 'lobby';
     this.grid  = null;
+    for (const p of this.players.values()) { p.ready = p.isBot; }
   }
 
   pause() {
@@ -305,8 +308,27 @@ io.on('connection', socket => {
     io.to(room.code).emit('lobby-update', room.lobby());
   });
 
+  socket.on('player-ready', ({ ready }) => {
+    if (!room || room.state !== 'lobby') return;
+    const p = room.players.get(socket.id);
+    if (!p || p.isBot) return;
+    p.ready = !!ready;
+    io.to(room.code).emit('lobby-update', room.lobby());
+  });
+
+  socket.on('set-custom-bike', ({ parts }) => {
+    if (!room || room.state !== 'lobby') return;
+    if (!Array.isArray(parts) || parts.length > 30) return;
+    const p = room.players.get(socket.id);
+    if (!p || p.isBot) return;
+    p.customBike = parts;
+    io.to(room.code).emit('lobby-update', room.lobby());
+  });
+
   socket.on('start-game', () => {
-    if (!room||room.hostId!==socket.id||room.state!=='lobby') return;
+    if (!room || room.hostId !== socket.id || room.state !== 'lobby') return;
+    const humans = [...room.players.values()].filter(p => !p.isBot);
+    if (!humans.every(p => p.ready)) return;
     room.startGame();
   });
 

@@ -158,6 +158,179 @@ button:hover { background: rgba(0,229,255,.1); box-shadow: 0 0 12px #00e5ff; }
   box-shadow: 0 0 10px #00e5ff44;
 }
 
+/* ── Ready button ── */
+#ready-btn {
+  width: 100%;
+  border-color: #00e676;
+  color: #00e676;
+  font-size: .85rem;
+  letter-spacing: 3px;
+}
+#ready-btn:hover { background: rgba(0,230,118,.1); box-shadow: 0 0 12px #00e676; }
+#ready-btn.is-ready {
+  background: rgba(0,230,118,.15);
+  box-shadow: 0 0 14px #00e676;
+}
+
+#design-bike-btn { width: 100%; }
+
+/* ── Player list ready indicator ── */
+#player-list li .ready-tag {
+  float: right;
+  font-size: .6rem;
+  letter-spacing: 2px;
+  color: #00e676;
+  opacity: .8;
+}
+
+/* ── Bike Designer overlay ── */
+#bike-designer {
+  position: fixed;
+  inset: 0;
+  background: rgba(1,1,8,.96);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  overflow-y: auto;
+}
+#designer-inner {
+  width: min(96vw, 720px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid #1a2240;
+  border-radius: 2px;
+}
+#designer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: .8rem;
+  letter-spacing: 6px;
+  color: #00e5ff;
+  text-shadow: 0 0 10px #00e5ff;
+}
+#designer-close-btn {
+  font-size: .9rem;
+  padding: 4px 10px;
+  border-color: #334;
+  color: #556;
+  letter-spacing: 0;
+}
+#designer-layout {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#designer-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+#bike-preview-canvas {
+  border: 1px solid #1a2240;
+  border-radius: 2px;
+  display: block;
+}
+#preset-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.preset-btn {
+  font-size: .65rem;
+  padding: 5px 10px;
+  border-color: #334;
+  color: #778;
+  letter-spacing: 2px;
+}
+.preset-btn:hover, .preset-btn.active { border-color: #00e5ff; color: #00e5ff; }
+
+#designer-right {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+#parts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+.part-card {
+  background: #060614;
+  border: 1px solid #1a2240;
+  border-radius: 2px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: .65rem;
+  color: #778;
+}
+.part-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2px;
+}
+.part-card-header span { letter-spacing: 2px; color: #aab; font-size: .62rem; }
+.part-del-btn {
+  font-size: .6rem;
+  padding: 2px 6px;
+  border-color: #ff1744;
+  color: #ff1744;
+  letter-spacing: 0;
+}
+.part-del-btn:hover { background: rgba(255,23,68,.1); box-shadow: none; }
+.part-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.part-row label { width: 28px; color: #556; font-size: .58rem; letter-spacing: 1px; }
+.part-row input[type=range] {
+  flex: 1;
+  height: 3px;
+  accent-color: #00e5ff;
+  cursor: pointer;
+}
+.part-row span { width: 30px; text-align: right; color: #aab; font-size: .6rem; }
+.part-color-row { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.part-color-row label { color: #556; font-size: .58rem; letter-spacing: 1px; width: 36px; }
+.part-color-btn {
+  font-size: .58rem;
+  padding: 3px 8px;
+  border-color: #334;
+  color: #778;
+  letter-spacing: 1px;
+}
+.part-color-btn.active { border-color: #00e5ff; color: #00e5ff; }
+
+#add-part-btn {
+  font-size: .72rem;
+  padding: 7px 14px;
+  border-color: #334;
+  color: #556;
+  letter-spacing: 2px;
+  flex-shrink: 0;
+}
+#add-part-btn:hover { border-color: #00e5ff; color: #00e5ff; }
+
+#designer-footer { display: flex; gap: 10px; justify-content: flex-end; }
+#designer-save-btn {
+  border-color: #00e676;
+  color: #00e676;
+  font-size: .78rem;
+  letter-spacing: 2px;
+}
+#designer-save-btn:hover { background: rgba(0,230,118,.1); box-shadow: 0 0 12px #00e676; }
+#designer-cancel-btn { font-size: .78rem; letter-spacing: 2px; }
+
 /* ── Bike style picker ── */
 #bike-style-btns { display: flex; gap: 8px; }
 .bike-style-btn {
