@@ -177,6 +177,8 @@ function createCustomBike(hexColor, parts) {
                                   new THREE.MeshBasicMaterial({ color: 0x060612 });
     const m = new THREE.Mesh(makeShapeGeo(p), mat);
     m.position.set(p.x, p.y, p.z);
+    const D2R = Math.PI / 180;
+    m.rotation.set((p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R);
     group.add(m);
   }
   return group;
@@ -1140,7 +1142,9 @@ function rebuildDesignerMesh() {
                                   new THREE.MeshStandardMaterial({ color: 0x0a0a1a, roughness: 0.7, metalness: 0.3 });
     const geo = makeShapeGeo(p);
     const m = new THREE.Mesh(geo, mat);
+    const D2R = Math.PI / 180;
     m.position.set(p.x, p.y, p.z);
+    m.rotation.set((p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R);
     m.castShadow = true; m.receiveShadow = true;
     dGroup.add(m);
     const edgeColor = isSelected ? 0xffffff : (p.c === 'glow' ? col : null);
@@ -1150,6 +1154,7 @@ function rebuildDesignerMesh() {
         new THREE.LineBasicMaterial({ color: edgeColor, linewidth: isSelected ? 2 : 1 })
       );
       edges.position.set(p.x, p.y, p.z);
+      edges.rotation.set((p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R);
       dGroup.add(edges);
     }
   });
@@ -1193,6 +1198,13 @@ function renderPartsList() {
           <input type="range" data-i="${i}" data-ax="${ax}" min="-1.5" max="1.5" step="0.01" value="${p[ax].toFixed(2)}">
           <span>${p[ax].toFixed(2)}</span>
         </div>`).join('')}
+      <div class="part-row-sep"></div>
+      ${['rx','ry','rz'].map(ax => `
+        <div class="part-row rot-row">
+          <label>${ax.toUpperCase()}</label>
+          <input type="range" data-i="${i}" data-ax="${ax}" min="-180" max="180" step="1" value="${(p[ax]||0).toFixed(0)}">
+          <span>${(p[ax]||0).toFixed(0)}°</span>
+        </div>`).join('')}
       <div class="part-color-row">
         <label>MAT</label>
         ${['dark','glow','glass'].map(c => `<button class="part-color-btn${p.c===c?' active':''}" data-i="${i}" data-c="${c}">${c.toUpperCase()}</button>`).join('')}
@@ -1221,7 +1233,7 @@ function renderPartsList() {
   list.querySelectorAll('.part-ctr-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.dataset.i);
-      designerParts[idx].x = 0; designerParts[idx].y = 0; designerParts[idx].z = 0;
+      Object.assign(designerParts[idx], { x:0, y:0, z:0, rx:0, ry:0, rz:0 });
       rebuildDesignerMesh(); renderPartsList();
     });
   });
@@ -1237,8 +1249,10 @@ function renderPartsList() {
   list.querySelectorAll('input[type=range]').forEach(inp => {
     inp.addEventListener('input', () => {
       const i = Number(inp.dataset.i), ax = inp.dataset.ax;
-      designerParts[i][ax] = parseFloat(inp.value);
-      inp.nextElementSibling.textContent = parseFloat(inp.value).toFixed(2);
+      const val = parseFloat(inp.value);
+      designerParts[i][ax] = val;
+      const isRot = ax.startsWith('r') && ax.length === 2;
+      inp.nextElementSibling.textContent = isRot ? `${val.toFixed(0)}°` : val.toFixed(2);
       rebuildDesignerMesh();
     });
   });
@@ -1253,7 +1267,7 @@ function renderPartsList() {
 
 document.getElementById('add-part-btn').addEventListener('click', () => {
   if (designerParts.length >= 20) return;
-  designerParts.push({ shape:'box', w:0.4, h:0.1, d:1.0, x:0, y:0.1, z:0, c:'dark' });
+  designerParts.push({ shape:'box', w:0.4, h:0.1, d:1.0, x:0, y:0.1, z:0, rx:0, ry:0, rz:0, c:'dark' });
   selectedPartIdx = designerParts.length - 1;
   rebuildDesignerMesh(); renderPartsList();
 });
@@ -1274,7 +1288,7 @@ function renderShapeResults(query) {
     btn.textContent = s.label;
     btn.addEventListener('click', () => {
       if (designerParts.length >= 20) return;
-      designerParts.push({ shape:s.id, w:0.4, h:0.4, d:0.4, x:0, y:0.2, z:0, c:'dark' });
+      designerParts.push({ shape:s.id, w:0.4, h:0.4, d:0.4, x:0, y:0.2, z:0, rx:0, ry:0, rz:0, c:'dark' });
       selectedPartIdx = designerParts.length - 1;
       rebuildDesignerMesh(); renderPartsList();
       shapeSearchInput.value = '';

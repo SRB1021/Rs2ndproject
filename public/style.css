@@ -629,6 +629,9 @@ button:hover { background: rgba(0,229,255,.1); box-shadow: 0 0 12px #00e5ff; }
 .part-action-btn:hover { border-color: #00e5ff; color: #00e5ff; }
 .part-shape-tag { font-size:.52rem; letter-spacing:1px; color:#0088cc; margin-left:5px; }
 .dim-row { opacity: .35; pointer-events: none; }
+.part-row-sep { height: 1px; background: #0d1830; margin: 3px 0; }
+.rot-row label { color: #445566; }
+.rot-row span  { color: #7799bb; }
 #bike-preview-canvas { display: block; width: 100%; height: auto; cursor: grab; }
 #bike-preview-canvas:active { cursor: grabbing; }
 
