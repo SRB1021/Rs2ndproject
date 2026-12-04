@@ -718,13 +718,15 @@ function updateReadyUI(data) {
   btn.textContent   = amReady ? '✓ READY' : 'READY UP';
   btn.classList.toggle('is-ready', amReady);
 
-  // Host sees Start Game only when all ready
+  // Host sees Start Game; only blocked by OTHER humans not ready
   const startBtn = document.getElementById('start-btn');
   const waitMsg  = document.getElementById('waiting-msg');
   if (isHost) {
     startBtn.style.display = 'block';
-    startBtn.disabled      = !data.allReady;
-    startBtn.style.opacity = data.allReady ? '1' : '0.35';
+    const others = data.players.filter(p => !p.isBot && p.id !== socket.id);
+    const othersReady = others.length === 0 || others.every(p => p.ready);
+    startBtn.disabled      = !othersReady;
+    startBtn.style.opacity = othersReady ? '1' : '0.35';
     waitMsg.style.display  = 'none';
   } else {
     startBtn.style.display = 'none';
@@ -1141,6 +1143,14 @@ function initDesignerScene() {
   animateDesigner();
 }
 
+function _partMat(c, col, side = THREE.FrontSide) {
+  // c can still be legacy 'hollow' — treat as dark
+  const realC = c === 'hollow' ? 'dark' : c;
+  if (realC === 'glow')  return new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.6, side });
+  if (realC === 'glass') return new THREE.MeshStandardMaterial({ color: 0x003c66, transparent: true, opacity: 0.75, roughness: 0.05, metalness: 0.0, side });
+  return new THREE.MeshStandardMaterial({ color: 0x0a0a1a, roughness: 0.7, metalness: 0.3, side });
+}
+
 function rebuildDesignerMesh() {
   if (!dGroup) return;
   while (dGroup.children.length) dGroup.remove(dGroup.children[0]);
@@ -1148,26 +1158,37 @@ function rebuildDesignerMesh() {
   designerParts.forEach((p, i) => {
     const isSelected = i === selectedPartIdx;
     const D2R = Math.PI / 180;
+    const rot = [(p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R];
+    const isHollow = p.hollow || p.c === 'hollow'; // legacy compat
     const geo = makeShapeGeo(p);
-    const isHollow = p.c === 'hollow';
-    const mat = p.c === 'glow'   ? new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.6 }) :
-                p.c === 'glass'  ? new THREE.MeshStandardMaterial({ color: 0x003c66, transparent: true, opacity: 0.75, roughness: 0.05, metalness: 0.0 }) :
-                isHollow         ? new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.06, side: THREE.BackSide }) :
-                                   new THREE.MeshStandardMaterial({ color: 0x0a0a1a, roughness: 0.7, metalness: 0.3 });
-    const m = new THREE.Mesh(geo, mat);
+
+    // Outer mesh (FrontSide)
+    const m = new THREE.Mesh(geo, _partMat(p.c, col, THREE.FrontSide));
     m.position.set(p.x, p.y, p.z);
-    m.rotation.set((p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R);
-    m.castShadow = !isHollow; m.receiveShadow = !isHollow;
+    m.rotation.set(...rot);
+    m.castShadow = true; m.receiveShadow = true;
     dGroup.add(m);
-    // Edge lines: white for selected, glow color for glow, team color cage for hollow
+
+    // Inner shell when hollow — BackSide mesh shrunk by wall thickness
+    if (isHollow) {
+      const t = Math.max(0.005, p.thickness || 0.1);
+      const innerP = { ...p, w: Math.max(0.01, p.w - t*2), h: Math.max(0.01, p.h - t*2), d: Math.max(0.01, p.d - t*2) };
+      const innerGeo = makeShapeGeo(innerP);
+      const innerM = new THREE.Mesh(innerGeo, _partMat(p.c, col, THREE.BackSide));
+      innerM.position.set(p.x, p.y, p.z);
+      innerM.rotation.set(...rot);
+      dGroup.add(innerM);
+    }
+
+    // Edge lines: selected = white, glow = team colour, hollow = team colour
     const edgeColor = isSelected ? 0xffffff : (p.c === 'glow' || isHollow ? col : null);
     if (edgeColor !== null) {
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(geo),
-        new THREE.LineBasicMaterial({ color: edgeColor, linewidth: isSelected ? 2 : 1 })
+        new THREE.LineBasicMaterial({ color: edgeColor })
       );
       edges.position.set(p.x, p.y, p.z);
-      edges.rotation.set((p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R);
+      edges.rotation.set(...rot);
       dGroup.add(edges);
     }
   });
@@ -1220,8 +1241,14 @@ function renderPartsList() {
         </div>`).join('')}
       <div class="part-color-row">
         <label>MAT</label>
-        ${['dark','glow','glass','hollow'].map(c => `<button class="part-color-btn${p.c===c?' active':''}" data-i="${i}" data-c="${c}">${c.toUpperCase()}</button>`).join('')}
-      </div>`;
+        ${['dark','glow','glass'].map(c => `<button class="part-color-btn${p.c===c?' active':''}" data-i="${i}" data-c="${c}">${c.toUpperCase()}</button>`).join('')}
+        <button class="part-hollow-btn${p.hollow?' active':''}" data-i="${i}">◈ HOLLOW</button>
+      </div>
+      ${p.hollow ? `<div class="part-row thickness-row">
+        <label>THK</label>
+        <input type="range" data-i="${i}" data-ax="thickness" min="0.01" max="0.4" step="0.01" value="${(p.thickness||0.1).toFixed(2)}">
+        <span>${(p.thickness||0.1).toFixed(2)}</span>
+      </div>` : ''}`;
     list.appendChild(card);
   });
 
@@ -1273,6 +1300,14 @@ function renderPartsList() {
     btn.addEventListener('click', () => {
       const i = Number(btn.dataset.i);
       designerParts[i].c = btn.dataset.c;
+      rebuildDesignerMesh(); renderPartsList();
+    });
+  });
+  list.querySelectorAll('.part-hollow-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.i);
+      designerParts[i].hollow = !designerParts[i].hollow;
+      if (!designerParts[i].thickness) designerParts[i].thickness = 0.1;
       rebuildDesignerMesh(); renderPartsList();
     });
   });

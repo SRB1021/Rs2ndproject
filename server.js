@@ -314,8 +314,8 @@ class Room {
   }
 
   lobby() {
-    const humans = [...this.players.values()].filter(p => !p.isBot);
-    const allReady = humans.length > 0 && humans.every(p => p.ready);
+    const others = [...this.players.values()].filter(p => !p.isBot && p.id !== this.hostId);
+    const allReady = others.every(p => p.ready);
     return {
       code:this.code, state:this.state, gridSize:this.gridSize, allReady,
       gameMode: this.gameMode,
@@ -440,8 +440,8 @@ io.on('connection', socket => {
 
   socket.on('start-game', () => {
     if (!room || room.hostId !== socket.id || room.state !== 'lobby') return;
-    const humans = [...room.players.values()].filter(p => !p.isBot);
-    if (!humans.every(p => p.ready)) return;
+    const others = [...room.players.values()].filter(p => !p.isBot && p.id !== socket.id);
+    if (!others.every(p => p.ready)) return;
     room.startGame();
   });
 

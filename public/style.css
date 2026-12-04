@@ -632,7 +632,13 @@ button:hover { background: rgba(0,229,255,.1); box-shadow: 0 0 12px #00e5ff; }
 .part-row-sep { height: 1px; background: #0d1830; margin: 3px 0; }
 .rot-row label { color: #445566; }
 .rot-row span  { color: #7799bb; }
-.part-color-btn[data-c="hollow"].active { border-color: #00e5ff; color: #00e5ff; background: rgba(0,229,255,.06); }
+.part-hollow-btn {
+  padding: 2px 6px; font-size: .6rem; letter-spacing: 1px;
+  background: transparent; border: 1px solid #444; color: #aaa;
+  border-radius: 3px; cursor: pointer; white-space: nowrap;
+}
+.part-hollow-btn.active { border-color: #00e5ff; color: #00e5ff; background: rgba(0,229,255,.08); }
+.thickness-row { margin-top: 2px; }
 #bike-preview-canvas { display: block; width: 100%; height: auto; cursor: grab; }
 #bike-preview-canvas:active { cursor: grabbing; }
 
