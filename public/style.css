@@ -627,5 +627,48 @@ button:hover { background: rgba(0,229,255,.1); box-shadow: 0 0 12px #00e5ff; }
   color: #778;
 }
 .part-action-btn:hover { border-color: #00e5ff; color: #00e5ff; }
+.part-shape-tag { font-size:.52rem; letter-spacing:1px; color:#0088cc; margin-left:5px; }
+.dim-row { opacity: .35; pointer-events: none; }
 #bike-preview-canvas { display: block; width: 100%; height: auto; cursor: grab; }
 #bike-preview-canvas:active { cursor: grabbing; }
+
+/* ── Shape search ── */
+#shape-search-wrap { position: relative; margin-bottom: 8px; }
+#shape-search {
+  width: 100%;
+  background: #040410;
+  border: 1px solid #1a2240;
+  color: #aab;
+  font-family: inherit;
+  font-size: .65rem;
+  padding: 5px 8px;
+  outline: none;
+  box-sizing: border-box;
+  letter-spacing: 1px;
+}
+#shape-search:focus { border-color: #0066cc; }
+#shape-results {
+  position: absolute;
+  top: 100%;
+  left: 0; right: 0;
+  background: #040415;
+  border: 1px solid #1a2240;
+  border-top: none;
+  z-index: 10;
+  flex-direction: column;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.shape-result-btn {
+  text-align: left;
+  font-size: .62rem;
+  letter-spacing: 1px;
+  padding: 5px 10px;
+  border: none;
+  border-bottom: 1px solid #0d1830;
+  color: #99b;
+  background: transparent;
+  cursor: pointer;
+  box-shadow: none;
+}
+.shape-result-btn:hover { background: rgba(0,100,200,.15); color: #00e5ff; }

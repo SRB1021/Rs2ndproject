@@ -175,7 +175,7 @@ function createCustomBike(hexColor, parts) {
     const mat = p.c === 'glow'  ? new THREE.MeshBasicMaterial({ color: col }) :
                 p.c === 'glass' ? new THREE.MeshBasicMaterial({ color: 0x001c38, transparent: true, opacity: 0.85 }) :
                                   new THREE.MeshBasicMaterial({ color: 0x060612 });
-    const m = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.d), mat);
+    const m = new THREE.Mesh(makeShapeGeo(p), mat);
     m.position.set(p.x, p.y, p.z);
     group.add(m);
   }
@@ -992,11 +992,77 @@ const PRESETS = {
     { w:0.9,  h:0.015,d:0.28, x:0,     y:0.54,  z:0.85,  c:'glow'  },
     { w:0.18, h:0.06, d:0.08, x:0,     y:0.36,  z:1.1,   c:'glow'  },
   ],
-  scratch: [
-    { w:0.5, h:0.1, d:1.6, x:0, y:0.15, z:0, c:'dark' },
-    { w:0.52,h:0.015,d:1.62,x:0,y:0.065,z:0, c:'glow' },
-  ],
+  scratch: [],   // truly empty — start from nothing
 };
+
+// ── Shape library ───────────────────────────────────────────────────────────
+const SHAPES = [
+  { id:'box',          label:'Box',           keys:'cube block rect slab flat square' },
+  { id:'sphere',       label:'Sphere',         keys:'ball round orb globe circle egg' },
+  { id:'cylinder',     label:'Cylinder',       keys:'tube pipe column pillar round rod' },
+  { id:'cone',         label:'Cone',           keys:'spike tip point pyramid arrow' },
+  { id:'torus',        label:'Ring',           keys:'ring torus donut circle hoop loop band' },
+  { id:'capsule',      label:'Capsule',        keys:'pill oval bean rounded stretched' },
+  { id:'tetrahedron',  label:'Tetrahedron',    keys:'pyramid triangle 4 spike gem' },
+  { id:'octahedron',   label:'Octahedron',     keys:'diamond gem crystal 8 facet' },
+  { id:'icosahedron',  label:'Icosahedron',    keys:'sphere low poly ball 20 facet' },
+  { id:'dodecahedron', label:'Dodecahedron',   keys:'pentagon 12 facet sphere' },
+  { id:'torusknot',    label:'Torus Knot',     keys:'knot twist pretzel braid loop' },
+  { id:'wedge',        label:'Wedge / Ramp',   keys:'slope ramp wedge angle triangle' },
+];
+
+// Map shape id → { axis labels [W,H,D], which sliders are relevant }
+const SHAPE_AXES = {
+  box:          ['W','H','D'],
+  sphere:       ['R','—','—'],
+  cylinder:     ['R','H','—'],
+  cone:         ['R','H','—'],
+  torus:        ['R','Tube','—'],
+  capsule:      ['R','Len','—'],
+  tetrahedron:  ['R','—','—'],
+  octahedron:   ['R','—','—'],
+  icosahedron:  ['R','—','—'],
+  dodecahedron: ['R','—','—'],
+  torusknot:    ['R','Tube','—'],
+  wedge:        ['W','H','D'],
+};
+
+function makeShapeGeo(p) {
+  const s = p.shape || 'box';
+  switch (s) {
+    case 'sphere':       return new THREE.SphereGeometry(Math.max(0.01, p.w / 2), 18, 12);
+    case 'cylinder':     return new THREE.CylinderGeometry(Math.max(0.01,p.w/2), Math.max(0.01,p.w/2), Math.max(0.01,p.h), 20);
+    case 'cone':         return new THREE.ConeGeometry(Math.max(0.01,p.w/2), Math.max(0.01,p.h), 18);
+    case 'torus':        return new THREE.TorusGeometry(Math.max(0.05,p.w/2), Math.max(0.01, Math.min(p.h/2, p.w/3)), 10, 32);
+    case 'capsule':      return new THREE.CapsuleGeometry(Math.max(0.01,p.w/2), Math.max(0,p.h), 8, 16);
+    case 'tetrahedron':  return new THREE.TetrahedronGeometry(Math.max(0.01,p.w/2));
+    case 'octahedron':   return new THREE.OctahedronGeometry(Math.max(0.01,p.w/2));
+    case 'icosahedron':  return new THREE.IcosahedronGeometry(Math.max(0.01,p.w/2));
+    case 'dodecahedron': return new THREE.DodecahedronGeometry(Math.max(0.01,p.w/2));
+    case 'torusknot':    return new THREE.TorusKnotGeometry(Math.max(0.05,p.w/3), Math.max(0.01,p.h/4), 80, 10);
+    case 'wedge': {
+      // A wedge is a box sheared so the front face tapers to zero height
+      const geo = new THREE.BufferGeometry();
+      const w=p.w/2, h=p.h, d=p.d/2;
+      const verts = new Float32Array([
+        -w,0,-d,  w,0,-d,  w,0,d,  -w,0,d,   // bottom 4
+        -w,h,-d,  w,h,-d,                       // back top 2 (front is 0)
+      ]);
+      const idx = new Uint16Array([
+        0,1,2, 0,2,3,                 // bottom
+        4,1,0, 4,5,1,                 // back face
+        0,3,4,                        // left tri
+        1,5,2,                        // right tri
+        3,2,5, 3,5,4,                 // top slope
+      ]);
+      geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      geo.computeVertexNormals();
+      return geo;
+    }
+    default:             return new THREE.BoxGeometry(Math.max(0.01,p.w), Math.max(0.01,p.h), Math.max(0.01,p.d));
+  }
+}
 
 let designerParts   = [];
 let dScene = null, dCamera = null, dRenderer = null, dGroup = null;
@@ -1072,12 +1138,11 @@ function rebuildDesignerMesh() {
     const mat = p.c === 'glow'  ? new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.6 }) :
                 p.c === 'glass' ? new THREE.MeshStandardMaterial({ color: 0x003c66, transparent: true, opacity: 0.75, roughness: 0.05, metalness: 0.0 }) :
                                   new THREE.MeshStandardMaterial({ color: 0x0a0a1a, roughness: 0.7, metalness: 0.3 });
-    const geo = new THREE.BoxGeometry(p.w, p.h, p.d);
+    const geo = makeShapeGeo(p);
     const m = new THREE.Mesh(geo, mat);
     m.position.set(p.x, p.y, p.z);
     m.castShadow = true; m.receiveShadow = true;
     dGroup.add(m);
-    // Selected part gets a bright white outline
     const edgeColor = isSelected ? 0xffffff : (p.c === 'glow' ? col : null);
     if (edgeColor !== null) {
       const edges = new THREE.LineSegments(
@@ -1106,18 +1171,20 @@ function renderPartsList() {
     const card = document.createElement('div');
     card.className = 'part-card';
     const isSelected = i === selectedPartIdx;
+    const shapeAxes = SHAPE_AXES[p.shape || 'box'] || ['W','H','D'];
+    const shapeName = SHAPES.find(s => s.id === (p.shape||'box'))?.label || 'Box';
     card.innerHTML = `
       <div class="part-card-header${isSelected ? ' selected' : ''}">
-        <span>PART ${i + 1}</span>
-        <button class="part-action-btn part-sel-btn" data-i="${i}">${isSelected ? '★ SEL' : 'SEL'}</button>
+        <span>PART ${i + 1} <span class="part-shape-tag">${shapeName}</span></span>
+        <button class="part-action-btn part-sel-btn" data-i="${i}">${isSelected ? '★' : 'SEL'}</button>
         <button class="part-action-btn part-dup-btn" data-i="${i}">DUP</button>
         <button class="part-action-btn part-ctr-btn" data-i="${i}">CTR</button>
         <button class="part-del-btn" data-i="${i}">DEL</button>
       </div>
-      ${['w','h','d'].map(ax => `
-        <div class="part-row">
-          <label>${ax.toUpperCase()}</label>
-          <input type="range" data-i="${i}" data-ax="${ax}" min="0.01" max="2.5" step="0.01" value="${p[ax].toFixed(2)}">
+      ${['w','h','d'].map((ax, ai) => `
+        <div class="part-row${shapeAxes[ai]==='—'?' dim-row':''}">
+          <label>${shapeAxes[ai]}</label>
+          <input type="range" data-i="${i}" data-ax="${ax}" min="0.01" max="2.5" step="0.01" value="${p[ax].toFixed(2)}"${shapeAxes[ai]==='—'?' disabled':''}>
           <span>${p[ax].toFixed(2)}</span>
         </div>`).join('')}
       ${['x','y','z'].map(ax => `
@@ -1127,7 +1194,7 @@ function renderPartsList() {
           <span>${p[ax].toFixed(2)}</span>
         </div>`).join('')}
       <div class="part-color-row">
-        <label>COLOR</label>
+        <label>MAT</label>
         ${['dark','glow','glass'].map(c => `<button class="part-color-btn${p.c===c?' active':''}" data-i="${i}" data-c="${c}">${c.toUpperCase()}</button>`).join('')}
       </div>`;
     list.appendChild(card);
@@ -1186,8 +1253,43 @@ function renderPartsList() {
 
 document.getElementById('add-part-btn').addEventListener('click', () => {
   if (designerParts.length >= 20) return;
-  designerParts.push({ w: 0.4, h: 0.1, d: 1.0, x: 0, y: 0.1, z: 0, c: 'dark' });
+  designerParts.push({ shape:'box', w:0.4, h:0.1, d:1.0, x:0, y:0.1, z:0, c:'dark' });
+  selectedPartIdx = designerParts.length - 1;
   rebuildDesignerMesh(); renderPartsList();
+});
+
+// ── Shape search ────────────────────────────────────────────────────────────
+const shapeSearchInput   = document.getElementById('shape-search');
+const shapeResultsEl     = document.getElementById('shape-results');
+
+function renderShapeResults(query) {
+  const q = query.trim().toLowerCase();
+  const matches = q === ''
+    ? SHAPES
+    : SHAPES.filter(s => s.label.toLowerCase().includes(q) || s.keys.includes(q));
+  shapeResultsEl.innerHTML = '';
+  matches.forEach(s => {
+    const btn = document.createElement('button');
+    btn.className = 'shape-result-btn';
+    btn.textContent = s.label;
+    btn.addEventListener('click', () => {
+      if (designerParts.length >= 20) return;
+      designerParts.push({ shape:s.id, w:0.4, h:0.4, d:0.4, x:0, y:0.2, z:0, c:'dark' });
+      selectedPartIdx = designerParts.length - 1;
+      rebuildDesignerMesh(); renderPartsList();
+      shapeSearchInput.value = '';
+      shapeResultsEl.style.display = 'none';
+    });
+    shapeResultsEl.appendChild(btn);
+  });
+  shapeResultsEl.style.display = matches.length ? 'flex' : 'none';
+}
+
+shapeSearchInput.addEventListener('focus', () => renderShapeResults(shapeSearchInput.value));
+shapeSearchInput.addEventListener('input', () => renderShapeResults(shapeSearchInput.value));
+shapeSearchInput.addEventListener('blur', () => {
+  // Delay hide so clicks on results register first
+  setTimeout(() => { shapeResultsEl.style.display = 'none'; }, 180);
 });
 
 document.querySelectorAll('.preset-btn').forEach(btn => {
