@@ -1026,6 +1026,8 @@ const SHAPES = [
   { id:'dodecahedron', label:'Dodecahedron',   keys:'pentagon 12 facet sphere' },
   { id:'torusknot',    label:'Torus Knot',     keys:'knot twist pretzel braid loop' },
   { id:'wedge',        label:'Wedge / Ramp',   keys:'slope ramp wedge angle triangle' },
+  { id:'wheel',        label:'Tron Wheel',     keys:'wheel tron cycle tire rim disc ring flat' },
+  { id:'curve',        label:'Curve / Arc',    keys:'curve arc bend arc sweep pipe tube curved' },
 ];
 
 // Map shape id → { axis labels [W,H,D], which sliders are relevant }
@@ -1042,6 +1044,8 @@ const SHAPE_AXES = {
   dodecahedron: ['R','—','—'],
   torusknot:    ['R','Tube','—'],
   wedge:        ['W','H','D'],
+  wheel:        ['R','Thk','—'],
+  curve:        ['R','Tube','—'],
 };
 
 function makeShapeGeo(p) {
@@ -1077,6 +1081,23 @@ function makeShapeGeo(p) {
       geo.computeVertexNormals();
       return geo;
     }
+    case 'wheel': {
+      // Flat disc ring (like a Tron wheel) — LatheGeometry profile: outer rim, flat on both sides
+      const outerR = Math.max(0.05, p.w / 2);
+      const innerR = Math.max(0.01, outerR * 0.52);
+      const half   = Math.max(0.004, p.h / 2);
+      const pts = [
+        new THREE.Vector2(innerR, -half),
+        new THREE.Vector2(outerR, -half),
+        new THREE.Vector2(outerR,  half),
+        new THREE.Vector2(innerR,  half),
+        new THREE.Vector2(innerR, -half),
+      ];
+      return new THREE.LatheGeometry(pts, 36);
+    }
+    case 'curve':
+      // Curved tube arc (half-circle sweep)
+      return new THREE.TorusGeometry(Math.max(0.05,p.w/2), Math.max(0.01, Math.min(p.h/2, p.w/3)), 10, 24, Math.PI);
     default:             return new THREE.BoxGeometry(Math.max(0.01,p.w), Math.max(0.01,p.h), Math.max(0.01,p.d));
   }
 }
