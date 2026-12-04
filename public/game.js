@@ -172,24 +172,27 @@ function createCustomBike(hexColor, parts) {
   const group = new THREE.Group();
   const col = new THREE.Color(hexColor);
   for (const p of parts) {
-    const mat = p.c === 'glow'   ? new THREE.MeshBasicMaterial({ color: col }) :
-                p.c === 'glass'  ? new THREE.MeshBasicMaterial({ color: 0x001c38, transparent: true, opacity: 0.85 }) :
-                p.c === 'hollow' ? new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.06, side: THREE.BackSide }) :
-                                   new THREE.MeshBasicMaterial({ color: 0x060612 });
-    const geo2 = makeShapeGeo(p);
-    const m = new THREE.Mesh(geo2, mat);
-    // Hollow parts get a visible edge cage
-    if (p.c === 'hollow') {
-      const cage = new THREE.LineSegments(new THREE.EdgesGeometry(geo2), new THREE.LineBasicMaterial({ color: col }));
-      cage.position.set(p.x, p.y, p.z);
-      const D2R2 = Math.PI / 180;
-      cage.rotation.set((p.rx||0)*D2R2, (p.ry||0)*D2R2, (p.rz||0)*D2R2);
-      group.add(cage);
-    }
-    m.position.set(p.x, p.y, p.z);
     const D2R = Math.PI / 180;
-    m.rotation.set((p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R);
-    group.add(m);
+    const rot = [(p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R];
+    const geo = makeShapeGeo(p);
+    const isHollow = p.hollow || p.c === 'hollow';
+
+    if (isHollow) {
+      // Faint transparent outer + edge cage
+      const outerM = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.08, side: THREE.FrontSide, depthWrite: false }));
+      outerM.position.set(p.x, p.y, p.z); outerM.rotation.set(...rot);
+      group.add(outerM);
+      const cage = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: col }));
+      cage.position.set(p.x, p.y, p.z); cage.rotation.set(...rot);
+      group.add(cage);
+    } else {
+      const mat = p.c === 'glow'  ? new THREE.MeshBasicMaterial({ color: col }) :
+                  p.c === 'glass' ? new THREE.MeshBasicMaterial({ color: 0x001c38, transparent: true, opacity: 0.85 }) :
+                                    new THREE.MeshBasicMaterial({ color: 0x060612 });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(p.x, p.y, p.z); m.rotation.set(...rot);
+      group.add(m);
+    }
   }
   return group;
 }
@@ -1162,25 +1165,31 @@ function rebuildDesignerMesh() {
     const isHollow = p.hollow || p.c === 'hollow'; // legacy compat
     const geo = makeShapeGeo(p);
 
-    // Outer mesh (FrontSide)
-    const m = new THREE.Mesh(geo, _partMat(p.c, col, THREE.FrontSide));
-    m.position.set(p.x, p.y, p.z);
-    m.rotation.set(...rot);
-    m.castShadow = true; m.receiveShadow = true;
-    dGroup.add(m);
-
-    // Inner shell when hollow — BackSide mesh shrunk by wall thickness
     if (isHollow) {
+      // Hollow: faint transparent outer skin + visible inner wall + always-on edges
       const t = Math.max(0.005, p.thickness || 0.1);
+      const outerMat = new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.08, side: THREE.FrontSide, depthWrite: false });
+      const outerM = new THREE.Mesh(geo, outerMat);
+      outerM.position.set(p.x, p.y, p.z); outerM.rotation.set(...rot);
+      dGroup.add(outerM);
+
+      // Inner wall (shrunk by thickness, BackSide so it faces inward)
       const innerP = { ...p, w: Math.max(0.01, p.w - t*2), h: Math.max(0.01, p.h - t*2), d: Math.max(0.01, p.d - t*2) };
       const innerGeo = makeShapeGeo(innerP);
-      const innerM = new THREE.Mesh(innerGeo, _partMat(p.c, col, THREE.BackSide));
-      innerM.position.set(p.x, p.y, p.z);
-      innerM.rotation.set(...rot);
+      const innerMat = _partMat(p.c, col, THREE.BackSide);
+      const innerM = new THREE.Mesh(innerGeo, innerMat);
+      innerM.position.set(p.x, p.y, p.z); innerM.rotation.set(...rot);
       dGroup.add(innerM);
+    } else {
+      // Solid outer mesh
+      const m = new THREE.Mesh(geo, _partMat(p.c, col, THREE.FrontSide));
+      m.position.set(p.x, p.y, p.z);
+      m.rotation.set(...rot);
+      m.castShadow = true; m.receiveShadow = true;
+      dGroup.add(m);
     }
 
-    // Edge lines: selected = white, glow = team colour, hollow = team colour
+    // Edge lines: selected = white, glow = team colour, hollow = always coloured
     const edgeColor = isSelected ? 0xffffff : (p.c === 'glow' || isHollow ? col : null);
     if (edgeColor !== null) {
       const edges = new THREE.LineSegments(
