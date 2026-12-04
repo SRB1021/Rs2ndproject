@@ -172,10 +172,20 @@ function createCustomBike(hexColor, parts) {
   const group = new THREE.Group();
   const col = new THREE.Color(hexColor);
   for (const p of parts) {
-    const mat = p.c === 'glow'  ? new THREE.MeshBasicMaterial({ color: col }) :
-                p.c === 'glass' ? new THREE.MeshBasicMaterial({ color: 0x001c38, transparent: true, opacity: 0.85 }) :
-                                  new THREE.MeshBasicMaterial({ color: 0x060612 });
-    const m = new THREE.Mesh(makeShapeGeo(p), mat);
+    const mat = p.c === 'glow'   ? new THREE.MeshBasicMaterial({ color: col }) :
+                p.c === 'glass'  ? new THREE.MeshBasicMaterial({ color: 0x001c38, transparent: true, opacity: 0.85 }) :
+                p.c === 'hollow' ? new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.06, side: THREE.BackSide }) :
+                                   new THREE.MeshBasicMaterial({ color: 0x060612 });
+    const geo2 = makeShapeGeo(p);
+    const m = new THREE.Mesh(geo2, mat);
+    // Hollow parts get a visible edge cage
+    if (p.c === 'hollow') {
+      const cage = new THREE.LineSegments(new THREE.EdgesGeometry(geo2), new THREE.LineBasicMaterial({ color: col }));
+      cage.position.set(p.x, p.y, p.z);
+      const D2R2 = Math.PI / 180;
+      cage.rotation.set((p.rx||0)*D2R2, (p.ry||0)*D2R2, (p.rz||0)*D2R2);
+      group.add(cage);
+    }
     m.position.set(p.x, p.y, p.z);
     const D2R = Math.PI / 180;
     m.rotation.set((p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R);
@@ -1137,17 +1147,20 @@ function rebuildDesignerMesh() {
   const col = new THREE.Color(designerColor);
   designerParts.forEach((p, i) => {
     const isSelected = i === selectedPartIdx;
-    const mat = p.c === 'glow'  ? new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.6 }) :
-                p.c === 'glass' ? new THREE.MeshStandardMaterial({ color: 0x003c66, transparent: true, opacity: 0.75, roughness: 0.05, metalness: 0.0 }) :
-                                  new THREE.MeshStandardMaterial({ color: 0x0a0a1a, roughness: 0.7, metalness: 0.3 });
-    const geo = makeShapeGeo(p);
-    const m = new THREE.Mesh(geo, mat);
     const D2R = Math.PI / 180;
+    const geo = makeShapeGeo(p);
+    const isHollow = p.c === 'hollow';
+    const mat = p.c === 'glow'   ? new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.6 }) :
+                p.c === 'glass'  ? new THREE.MeshStandardMaterial({ color: 0x003c66, transparent: true, opacity: 0.75, roughness: 0.05, metalness: 0.0 }) :
+                isHollow         ? new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.06, side: THREE.BackSide }) :
+                                   new THREE.MeshStandardMaterial({ color: 0x0a0a1a, roughness: 0.7, metalness: 0.3 });
+    const m = new THREE.Mesh(geo, mat);
     m.position.set(p.x, p.y, p.z);
     m.rotation.set((p.rx||0)*D2R, (p.ry||0)*D2R, (p.rz||0)*D2R);
-    m.castShadow = true; m.receiveShadow = true;
+    m.castShadow = !isHollow; m.receiveShadow = !isHollow;
     dGroup.add(m);
-    const edgeColor = isSelected ? 0xffffff : (p.c === 'glow' ? col : null);
+    // Edge lines: white for selected, glow color for glow, team color cage for hollow
+    const edgeColor = isSelected ? 0xffffff : (p.c === 'glow' || isHollow ? col : null);
     if (edgeColor !== null) {
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(geo),
@@ -1207,7 +1220,7 @@ function renderPartsList() {
         </div>`).join('')}
       <div class="part-color-row">
         <label>MAT</label>
-        ${['dark','glow','glass'].map(c => `<button class="part-color-btn${p.c===c?' active':''}" data-i="${i}" data-c="${c}">${c.toUpperCase()}</button>`).join('')}
+        ${['dark','glow','glass','hollow'].map(c => `<button class="part-color-btn${p.c===c?' active':''}" data-i="${i}" data-c="${c}">${c.toUpperCase()}</button>`).join('')}
       </div>`;
     list.appendChild(card);
   });
